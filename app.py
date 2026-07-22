@@ -4,6 +4,7 @@ import re
 import json
 import requests
 from flask import Flask, render_template, request, jsonify
+from google import genai
 
 app = Flask(__name__)
 
@@ -41,4 +42,33 @@ def build_prompt(job_title: str, tier: str) -> str:
     {{
         "questions": ["question 1", "question 2", ...]
     }}
-"""
+    """
+
+def call_gemini(prompt:str) -> dict:
+    client = genai.Client()
+    interaction = client.interactions.create(
+        model='gemini-3.5-flash',
+        input = prompt
+    )
+
+    data = interaction.output_text
+    if isinstance(data, list):
+        raw_text = "\n".join(data).strip()
+    else:
+        raw_text = data.strip() if data else ""
+
+    return parse_model_json(raw_text)
+
+def parse_model_json(raw_text:str)->dict:
+    cleaned = re.sub(r"^```(?:json)?|```$", "", raw_text.strip(), flags=re.MULTILINE).strip()
+    try:
+        parsed = json.loads(cleaned)
+        if "questions" not in parsed or not isinstance(parsed["questions"], list):
+            raise ValueError("Missing or malformed 'questions' keys")
+        return parsed
+    except(json.JSONDecodeError, ValueError) as e:
+        return {"questions": [], "error": f"Parse error: {e}. Raw: {raw_text[:300]}"}
+
+@app.route("/")
+def index():
+    return render_template("index.html")
